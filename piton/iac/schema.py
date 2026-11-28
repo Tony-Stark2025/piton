@@ -13,7 +13,7 @@ import hashlib
 import json
 from pathlib import Path
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 import yaml
 from pydantic import BaseModel, Field
 
@@ -108,8 +108,8 @@ class LocalDevCredentialSlot(BaseModel):
 class ParameterBound(BaseModel):
     """Deterministic argument-level constraint (Progent/Cedar-style bounded autonomy)."""
     required: bool = Field(default=True, description="Fail closed if this bounded parameter is omitted")
-    min: Optional[float] = None
-    max: Optional[float] = None
+    min: Optional[Union[int, float]] = None
+    max: Optional[Union[int, float]] = None
     enum: Optional[List[Any]] = None
     allow_domains: Optional[List[str]] = None
     deny_domains: Optional[List[str]] = None

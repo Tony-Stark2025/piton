@@ -36,7 +36,9 @@ from piton.iac.lockfile import (
     render_diff_markdown,
     verify_tools_list,
 )
+from piton.iac.ide_exporters import export_claude_managed_mcp, export_cursor_allowlist
 from piton.iac.mcp_probe import probe_configured_servers, wrap_stdio_mcp
+from piton.iac.sarif import agent_scan_to_sarif, lockfile_diff_to_sarif
 from piton.iac.scanner import scan_repository, write_init_artifacts
 from piton.iac.replay import (
     SignedDecisionLedger,
@@ -65,9 +67,27 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     """
     repo = Path(args.repo).resolve()
     cfg_scan = scan_agent_supply_chain(repo)
+    fmt = getattr(args, "format", None) or ("json" if getattr(args, "json", False) else "text")
+    sarif_out = getattr(args, "output", None)
 
-    if getattr(args, "json", False):
-        print(cfg_scan.model_dump_json(indent=2))
+    if fmt == "sarif":
+        payload = json.dumps(agent_scan_to_sarif(cfg_scan), indent=2)
+        if sarif_out:
+            out_p = Path(sarif_out)
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(payload + "\n", encoding="utf-8")
+        else:
+            print(payload)
+        return 1 if cfg_scan.critical_or_high_count > 0 else 0
+
+    if fmt == "json":
+        payload = cfg_scan.model_dump_json(indent=2)
+        if sarif_out:
+            out_p = Path(sarif_out)
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(payload + "\n", encoding="utf-8")
+        else:
+            print(payload)
         return 1 if cfg_scan.critical_or_high_count > 0 else 0
 
     print(f"Piton Supply-Chain Scan — repo='{repo.name}'")
@@ -254,7 +274,20 @@ def _cmd_lock(args: argparse.Namespace) -> int:
                 )
                 diff_res.blocked_count += 1
         diff_res.passed = diff_res.blocked_count == 0
-        print(render_diff_markdown(diff_res))
+        fmt = getattr(args, "format", "markdown")
+        if fmt == "sarif":
+            payload = json.dumps(lockfile_diff_to_sarif(diff_res, lockfile_path=lock_path), indent=2)
+            out_file = getattr(args, "output", None)
+            if out_file:
+                out_p = Path(out_file)
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                out_p.write_text(payload + "\n", encoding="utf-8")
+            else:
+                print(payload)
+        elif fmt == "json":
+            print(diff_res.model_dump_json(indent=2))
+        else:
+            print(render_diff_markdown(diff_res))
         return 0 if diff_res.passed else 1
 
     # Live/CI verification mode
@@ -281,7 +314,7 @@ def _cmd_replay(args: argparse.Namespace) -> int:
     records = load_otel_or_ledger_records(Path(args.traces))
     report = replay_traces(config, records, simulate_enforce=args.simulate_enforce)
 
-    if args.export in ("cel", "cedar"):
+    if args.export in ("cel", "cedar", "claude-managed-mcp", "cursor-allowlist"):
         if args.strict and not report.ready_to_enforce:
             print(
                 f"Error: replay reported {report.blocked_or_escalated_count}/{report.total_replayed} "
@@ -295,7 +328,15 @@ def _cmd_replay(args: argparse.Namespace) -> int:
                 f"uncalibrated call(s) ({report.false_block_rate_pct}%); pass --strict to block uncalibrated exports.",
                 file=sys.stderr,
             )
-        print(export_cel_policies(config) if args.export == "cel" else export_cedar_policies(config))
+        lockfile = ManifestLockfile.load_file(Path(args.lockfile)) if getattr(args, "lockfile", None) and Path(args.lockfile).is_file() else None
+        if args.export == "cel":
+            print(export_cel_policies(config))
+        elif args.export == "cedar":
+            print(export_cedar_policies(config))
+        elif args.export == "claude-managed-mcp":
+            print(export_claude_managed_mcp(config, lockfile=lockfile))
+        else:
+            print(export_cursor_allowlist(config, lockfile=lockfile))
         return 0
 
     if args.json:
@@ -431,7 +472,7 @@ def _download_verified_sidecar_binary(
     release_base = (
         base_url
         or os.getenv("PITON_SIDECAR_RELEASE_URL")
-        or f"https://github.com/Tony-Stark2025/piton/releases/download/v{ver}"
+        or f"https://github.com/gaussian-labs/piton/releases/download/v{ver}"
     ).rstrip("/")
 
     checksums_url = f"{release_base}/checksums.txt"
@@ -680,6 +721,37 @@ def _cmd_control_plane(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_export(args: argparse.Namespace) -> int:
+    cfg_path = Path(args.config)
+    if not cfg_path.is_file():
+        print(f"Error: config file not found at {cfg_path}. Run `piton init` first.", file=sys.stderr)
+        return 1
+    config = AgentIaCConfig.load_file(cfg_path)
+    lock_path = Path(args.lockfile)
+    lockfile = ManifestLockfile.load_file(lock_path) if lock_path.is_file() else None
+
+    if args.format == "cel":
+        rendered = export_cel_policies(config)
+    elif args.format == "cedar":
+        rendered = export_cedar_policies(config)
+    elif args.format == "claude-managed-mcp":
+        rendered = export_claude_managed_mcp(config, lockfile=lockfile, wrap_stdio=not getattr(args, "no_wrap", False))
+    elif args.format == "cursor-allowlist":
+        rendered = export_cursor_allowlist(config, lockfile=lockfile)
+    else:
+        print(f"Error: unsupported export format '{args.format}'", file=sys.stderr)
+        return 2
+
+    if args.output:
+        out_p = Path(args.output)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(rendered, encoding="utf-8")
+        print(f"Exported {args.format} policy to {out_p}")
+    else:
+        print(rendered, end="")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     from piton import __version__
 
@@ -695,7 +767,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_scan = sub.add_parser("scan", help="Zero-config scan for Claude Code hook RCE, VS Code folderOpen autorun & poisoned Cursor/skill rules")
     p_scan.add_argument("--repo", default=".", help="Repository path to scan")
-    p_scan.add_argument("--json", action="store_true", help="Output JSON findings")
+    p_scan.add_argument("--json", action="store_true", help="Output JSON findings (alias for --format json)")
+    p_scan.add_argument("--format", choices=["text", "json", "sarif"], default=None, help="Output format: text, json, or sarif (OASIS SARIF 2.1.0 for GitHub Security tab)")
+    p_scan.add_argument("--output", "-o", default=None, help="Optional output file path (useful with --format sarif)")
     p_scan.set_defaults(func=_cmd_scan)
 
     p_init = sub.add_parser("init", help="Scan repo MCP configs, coding-agent hooks & env templates to generate piton.yaml & piton.lock")
@@ -755,16 +829,27 @@ def build_parser() -> argparse.ArgumentParser:
     p_lock.add_argument("--lockfile", default=lock_default)
     p_lock.add_argument("--config", default=cfg_default)
     p_lock.add_argument("--diff", action="store_true", help="Render PR-ready markdown diff against existing lockfile")
+    p_lock.add_argument("--format", choices=["markdown", "json", "sarif"], default="markdown", help="Diff output format (markdown, json, or sarif)")
+    p_lock.add_argument("--output", "-o", default=None, help="Optional output file path for --diff --format sarif")
     p_lock.add_argument("--update", action="store_true", help="Update lockfile with observed manifests")
     p_lock.add_argument("--allow-poisoned", action="store_true")
     p_lock.set_defaults(func=_cmd_lock)
 
+    p_export = sub.add_parser("export", help="Export piton.yaml + piton.lock to CEL, Cedar, Claude Code managed-mcp.json, or Cursor allowlist")
+    p_export.add_argument("--config", default=cfg_default)
+    p_export.add_argument("--lockfile", default=lock_default)
+    p_export.add_argument("--format", choices=["cel", "cedar", "claude-managed-mcp", "cursor-allowlist"], required=True)
+    p_export.add_argument("--no-wrap", action="store_true", help="For claude-managed-mcp, emit raw STDIO commands without piton wrap")
+    p_export.add_argument("--output", "-o", default=None, help="Optional output file path")
+    p_export.set_defaults(func=_cmd_export)
+
     p_replay = sub.add_parser("replay", help="Replay recorded shadow traces (or OTel logs) against candidate policy")
     p_replay.add_argument("--config", default=cfg_default)
+    p_replay.add_argument("--lockfile", default=lock_default)
     p_replay.add_argument("--traces", default=".piton/traces.jsonl")
     p_replay.add_argument("--simulate-enforce", action="store_true", default=True)
     p_replay.add_argument("--strict", action="store_true", help="Exit non-zero if any calls would be blocked")
-    p_replay.add_argument("--export", choices=["cel", "cedar"], default=None, help="Export calibrated CEL (agentgateway) or Cedar (ToolHive/AgentCore) policies")
+    p_replay.add_argument("--export", choices=["cel", "cedar", "claude-managed-mcp", "cursor-allowlist"], default=None, help="Export calibrated CEL, Cedar, Claude managed-mcp.json, or Cursor allowlist")
     p_replay.add_argument("--json", action="store_true", help="Output JSON report")
     p_replay.set_defaults(func=_cmd_replay)
 

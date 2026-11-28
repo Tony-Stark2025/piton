@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Piton — Lockfile &amp; Supply-Chain Scanner for MCP Servers &amp; Coding Agents</title>
   <meta name="description" content="Pin MCP tool schemas and descriptions with split SHA-256 hashes, catch Claude Code and Cursor hook RCE in CI, and export calibrated CEL/Cedar policies." />
-  <link rel="canonical" href="https://tony-stark2025.github.io/piton/" />
+  <link rel="canonical" href="https://gaussian-labs.github.io/piton/" />
 
   <!-- OpenGraph / Social Preview -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Piton by Gaussian Labs" />
-  <meta property="og:url" content="https://tony-stark2025.github.io/piton/" />
+  <meta property="og:url" content="https://gaussian-labs.github.io/piton/" />
   <meta property="og:title" content="Piton — The Lockfile for MCP &amp; AI Coding Agents" />
   <meta property="og:description" content="Deterministic split SHA-256 pinning, Claude &amp; Cursor hook RCE linting, shadow replay to CEL/Cedar, and a Go Envoy ext_proc sidecar. 2 Python deps." />
-  <meta property="og:image" content="https://tony-stark2025.github.io/piton/og-card.png" />
+  <meta property="og:image" content="https://gaussian-labs.github.io/piton/og-card.png" />
   <meta property="og:image:width" content="1280" />
   <meta property="og:image:height" content="640" />
 
@@ -22,7 +22,7 @@
   <meta name="twitter:creator" content="@bladeofshanghai" />
   <meta name="twitter:title" content="Piton — The Lockfile for MCP &amp; AI Coding Agents" />
   <meta name="twitter:description" content="Pin MCP schemas &amp; descriptions with split SHA-256 hashes, catch .claude/settings.json hook RCE in CI, and export CEL/Cedar policies." />
-  <meta name="twitter:image" content="https://tony-stark2025.github.io/piton/og-card.png" />
+  <meta name="twitter:image" content="https://gaussian-labs.github.io/piton/og-card.png" />
 
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f97316'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='monospace' font-weight='700' font-size='15' fill='%230b0e14'%3E%3E_%3C/text%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -183,14 +183,14 @@
 <body>
   <div class="wrap">
     <nav>
-      <a class="brand" href="https://github.com/Tony-Stark2025/piton">
+      <a class="brand" href="https://github.com/gaussian-labs/piton">
         <span class="brand-mark">&gt;_</span>
-        piton <span class="brand-meta">v0.4.2</span>
+        piton <span class="brand-meta">v0.5.0</span>
       </a>
       <div class="nav-links">
-        <a href="https://github.com/Tony-Stark2025/piton">GitHub</a>
+        <a href="https://github.com/gaussian-labs/piton">GitHub</a>
         <a href="https://pypi.org/project/piton-cli/">PyPI</a>
-        <a href="https://github.com/Tony-Stark2025/piton-vuln-demo">Vuln Demo</a>
+        <a href="https://github.com/gaussian-labs/piton-vuln-demo">Vuln Demo</a>
         <a href="https://www.gaussianlabs.dev">Gaussian Labs</a>
       </div>
     </nav>
@@ -201,10 +201,10 @@
     </p>
 
     <div class="cta-row">
-      <a class="btn btn-primary" href="https://github.com/Tony-Stark2025/piton">View on GitHub</a>
+      <a class="btn btn-primary" href="https://github.com/gaussian-labs/piton">View on GitHub</a>
       <a class="btn btn-secondary" href="https://pypi.org/project/piton-cli/">PyPI (piton-cli)</a>
-      <a class="btn btn-secondary" href="https://github.com/Tony-Stark2025/piton-vuln-demo">Try Vulnerable Demo Repo</a>
-      <a class="btn btn-secondary" href="https://github.com/Tony-Stark2025/piton/releases/tag/v0.4.2">Release v0.4.2</a>
+      <a class="btn btn-secondary" href="https://github.com/gaussian-labs/piton-vuln-demo">Try Vulnerable Demo Repo</a>
+      <a class="btn btn-secondary" href="https://github.com/gaussian-labs/piton/releases/tag/v0.5.0">Release v0.5.0</a>
     </div>
 
     <div class="code-shell">
@@ -216,7 +216,7 @@
 uvx piton-cli scan --repo .
 
 # Or test it right now against an intentionally poisoned demo repo (8 CRITICAL/HIGH findings):
-git clone https://github.com/Tony-Stark2025/piton-vuln-demo.git &amp;&amp; uvx piton-cli scan --repo piton-vuln-demo
+git clone https://github.com/gaussian-labs/piton-vuln-demo.git &amp;&amp; uvx piton-cli scan --repo piton-vuln-demo
 
 # Install permanently via pipx or pip:
 pipx install piton-cli   # or: pip install piton-cli
@@ -253,7 +253,7 @@ piton wrap --enforce --server github -- npx -y @modelcontextprotocol/server-gith
         <button type="button" class="copy-btn" data-copy="gha-code">Copy</button>
       </div>
       <pre><code id="gha-code">- name: Piton — AI Agent Supply-Chain &amp; MCP Lockfile Gate
-  uses: Tony-Stark2025/piton@v0.4.2
+  uses: gaussian-labs/piton@v0.5.0
   with:
     scan-only: "true" # or probe: "true" to also diff live MCP manifests</code></pre>
     </div>
@@ -265,16 +265,16 @@ piton wrap --enforce --server github -- npx -y @modelcontextprotocol/server-gith
         <span>GHCR &amp; Helm</span>
         <button type="button" class="copy-btn" data-copy="helm-code">Copy</button>
       </div>
-      <pre><code id="helm-code">docker pull ghcr.io/tony-stark2025/piton-sidecar:0.4.2
+      <pre><code id="helm-code">docker pull ghcr.io/gaussian-labs/piton-sidecar:0.5.0
 
 helm install piton-sidecar ./deploy/helm/piton-sidecar \
-  --set image.repository=ghcr.io/tony-stark2025/piton-sidecar \
-  --set image.tag=0.4.2</code></pre>
+  --set image.repository=ghcr.io/gaussian-labs/piton-sidecar \
+  --set image.tag=0.5.0</code></pre>
     </div>
 
     <footer>
-      <span>Piton v0.4.2 &middot; MIT License &middot; Built by <a href="https://www.gaussianlabs.dev">Gaussian Labs</a></span>
-      <span><a href="https://github.com/Tony-Stark2025/piton">github.com/Tony-Stark2025/piton</a></span>
+      <span>Piton v0.5.0 &middot; MIT License &middot; Built by <a href="https://www.gaussianlabs.dev">Gaussian Labs</a></span>
+      <span><a href="https://github.com/gaussian-labs/piton">github.com/gaussian-labs/piton</a></span>
     </footer>
   </div>
 
