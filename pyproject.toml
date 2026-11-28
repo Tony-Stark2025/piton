@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "piton-cli"
-version = "0.4.3"
+version = "0.5.0"
 description = "Piton — Lockfile and static supply-chain scanner for MCP servers, Claude Code hooks, and Cursor rules"
 readme = "README.md"
 license = {text = "MIT"}
@@ -35,9 +35,9 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://www.gaussianlabs.dev"
-Documentation = "https://tony-stark2025.github.io/piton/"
-Repository = "https://github.com/Tony-Stark2025/piton"
-Issues = "https://github.com/Tony-Stark2025/piton/issues"
+Documentation = "https://gaussian-labs.github.io/piton/"
+Repository = "https://github.com/gaussian-labs/piton"
+Issues = "https://github.com/gaussian-labs/piton/issues"
 
 [project.optional-dependencies]
 dev = [

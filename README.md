@@ -1,16 +1,16 @@
 # Piton
 
 [![PyPI version](https://img.shields.io/pypi/v/piton-cli?color=f97316&label=PyPI)](https://pypi.org/project/piton-cli/)
-[![Piton CI Pipeline](https://github.com/Tony-Stark2025/piton/actions/workflows/ci.yml/badge.svg)](https://github.com/Tony-Stark2025/piton/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Tony-Stark2025/piton?color=0ea5e9)](https://github.com/Tony-Stark2025/piton/releases)
-[![GHCR Sidecar](https://img.shields.io/badge/GHCR-piton--sidecar-2563eb?logo=docker&logoColor=white)](https://github.com/Tony-Stark2025/piton/pkgs/container/piton-sidecar)
+[![Piton CI Pipeline](https://github.com/gaussian-labs/piton/actions/workflows/ci.yml/badge.svg)](https://github.com/gaussian-labs/piton/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/gaussian-labs/piton?color=0ea5e9)](https://github.com/gaussian-labs/piton/releases)
+[![GHCR Sidecar](https://img.shields.io/badge/GHCR-piton--sidecar-2563eb?logo=docker&logoColor=white)](https://github.com/gaussian-labs/piton/pkgs/container/piton-sidecar)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](LICENSE)
 
 **Lockfile and static supply-chain scanner for MCP servers, Claude Code hooks, and Cursor rules.**
 
 > Don't wrap your agents in a probabilistic prompt firewall. Hammer deterministic split-hash pins into every MCP tool, Claude/Cursor hook, and schema.
 
-![Piton CLI Live Demo — piton scan, piton init, piton lock --diff, and piton replay exporting Cedar](https://raw.githubusercontent.com/Tony-Stark2025/piton/main/docs/piton_demo.gif)
+![Piton CLI Live Demo — piton scan, piton init, piton lock --diff, and piton replay exporting Cedar](https://raw.githubusercontent.com/gaussian-labs/piton/main/docs/piton_demo.gif)
 
 Every AI coding agent (`Claude Code`, `Cursor`, `Claude Desktop`, `OpenCode`) now pulls unpinned third-party MCP tool descriptions, executes `.claude/settings.json` shell hooks, and ingests `.cursor/rules` / skill markdown files straight into privileged developer sessions. One silent upstream description edit (an MCP rug pull) or a malicious PR hook turns your repo into instant RCE.
 
@@ -27,7 +27,7 @@ Slim Python CLI — **only 2 runtime dependencies (`pydantic` + `pyyaml`)**:
 uvx piton-cli scan --repo .
 
 # Or test it right now against our intentionally poisoned demo repo (catches 8 CRITICAL/HIGH findings in <1s):
-git clone https://github.com/Tony-Stark2025/piton-vuln-demo.git && uvx piton-cli scan --repo piton-vuln-demo
+git clone https://github.com/gaussian-labs/piton-vuln-demo.git && uvx piton-cli scan --repo piton-vuln-demo
 
 # Or install permanently via pipx / pip (note: install `piton-cli`, not unrelated PyPI package `piton`):
 pipx install piton-cli   # or: pip install piton-cli
@@ -48,7 +48,7 @@ piton wrap --enforce --server github -- npx -y @modelcontextprotocol/server-gith
 
 ```yaml
 - name: Piton — AI Agent Supply-Chain & MCP Lockfile Gate
-  uses: Tony-Stark2025/piton@v0.4.2
+  uses: gaussian-labs/piton@v0.5.0
   with:
     scan-only: "true" # or `probe: "true"` / `manifest: observed_tools.json` for MCP lockfile diffs
 ```
@@ -83,7 +83,7 @@ piton replay --config piton.yaml --traces .piton/traces.jsonl --export cedar
 Runs live Day-1 poisoning quarantine, zero-secret `/gw` egress key swapping + chunk-boundary response secret scrubbing, shadow recording, Go↔Python HMAC ledger verification, and `replay` calibration with zero external API keys:
 
 ```bash
-git clone https://github.com/Tony-Stark2025/piton.git
+git clone https://github.com/gaussian-labs/piton.git
 cd piton
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
@@ -119,7 +119,7 @@ When you move from local coding agents and CI gates into production multi-agent 
 
 ```bash
 helm install piton-sidecar ./deploy/helm/piton-sidecar \
-  --set image.repository=ghcr.io/tony-stark2025/piton-sidecar \
+  --set image.repository=ghcr.io/gaussian-labs/piton-sidecar \
   --set secrets.existingSecret=piton-sidecar-keys \
   --set redis.enabled=true \
   --set redis.addr=redis-master.default.svc.cluster.local:6379 \

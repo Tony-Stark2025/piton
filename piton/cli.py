@@ -472,7 +472,7 @@ def _download_verified_sidecar_binary(
     release_base = (
         base_url
         or os.getenv("PITON_SIDECAR_RELEASE_URL")
-        or f"https://github.com/Tony-Stark2025/piton/releases/download/v{ver}"
+        or f"https://github.com/gaussian-labs/piton/releases/download/v{ver}"
     ).rstrip("/")
 
     checksums_url = f"{release_base}/checksums.txt"
