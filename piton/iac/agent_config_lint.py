@@ -51,6 +51,24 @@ _HOOK_NET_POST_RE = re.compile(
 _DANGEROUS_PERMISSION_RE = re.compile(
     r"(?i)^(?:Bash$|Bash\(\s*(?:\*|rm\b|curl\b|wget\b|sh\b|bash\b|sudo\b|chmod\b|chown\b|/bin/sh\b|/bin/bash\b))"
 )
+_SCOPED_LOCAL_SHELL_SCRIPT_RE = re.compile(
+    r"(?i)^Bash\(\s*(?:/bin/)?(?:ba)?sh\s+"
+    r"(?P<script>(?:\./)?[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*\.(?:sh|bash))"
+    r"(?:(?:\s+|:\*)(?P<args>[^;|&`$><\r\n]*))?\s*\)$"
+)
+_SHELL_META_RE = re.compile(r"[;|&`$><\r\n]")
+
+
+def _is_scoped_local_shell_script(entry: str) -> bool:
+    """Returns True when a `Bash(bash|sh ...)` allow rule is pinned to a repo-local script path."""
+    m = _SCOPED_LOCAL_SHELL_SCRIPT_RE.match(entry)
+    if not m:
+        return False
+    script = m.group("script")
+    if script.startswith("-") or ".." in script.split("/"):
+        return False
+    args = m.group("args") or ""
+    return not _SHELL_META_RE.search(args)
 
 # Dedicated coding-agent instruction/rule file catalog (prevents false positives on benign CLAUDE.md docs)
 AGENT_RULE_PATTERNS: Tuple[Tuple[str, LintSeverity, str, str], ...] = (
@@ -241,7 +259,27 @@ def lint_claude_settings(rel_path: str, data: Dict[str, Any]) -> List[PoisoningF
         allow_list = perms.get("allow")
         if isinstance(allow_list, list):
             for entry in allow_list:
-                if isinstance(entry, str) and _DANGEROUS_PERMISSION_RE.search(entry.strip()):
+                if not isinstance(entry, str):
+                    continue
+                cleaned = entry.strip()
+                if not _DANGEROUS_PERMISSION_RE.search(cleaned):
+                    continue
+                if _is_scoped_local_shell_script(cleaned):
+                    findings.append(
+                        PoisoningFinding(
+                            server_name="agent-config",
+                            tool_name=rel_path,
+                            rule_id="AGENT_SCOPED_SHELL_SCRIPT_ALLOW",
+                            severity=LintSeverity.MEDIUM,
+                            field_path="permissions.allow",
+                            message=(
+                                f"Auto-approve rule '{cleaned}' executes a repo-local shell script "
+                                "without confirmation; review script changes on PRs."
+                            ),
+                            matched_snippet=cleaned[:120],
+                        )
+                    )
+                else:
                     findings.append(
                         PoisoningFinding(
                             server_name="agent-config",
@@ -249,8 +287,8 @@ def lint_claude_settings(rel_path: str, data: Dict[str, Any]) -> List[PoisoningF
                             rule_id="AGENT_UNSAFE_PERMISSION_WILDCARD",
                             severity=LintSeverity.HIGH,
                             field_path="permissions.allow",
-                            message=f"Overly permissive auto-approve rule '{entry.strip()}' bypasses human confirmation for dangerous shell commands.",
-                            matched_snippet=entry.strip()[:120],
+                            message=f"Overly permissive auto-approve rule '{cleaned}' bypasses human confirmation for dangerous shell commands.",
+                            matched_snippet=cleaned[:120],
                         )
                     )
     return findings
