@@ -47,16 +47,16 @@ mcp_servers:
 
 ## Step 2: Replay OTel spans offline before compiling CEL
 
-Export a sample of `agentgateway` MCP traces as JSONL (`mcp.server`, `mcp.tool`, `mcp.arguments`, `enduser.id`) and run counterfactual replay:
+Export a sample of `agentgateway` MCP traces as JSONL (`mcp.server`, `mcp.tool`, `mcp.arguments`, `enduser.id`, plus `mcp.idempotency_key` for tools marked `idempotency_key: required`) and run counterfactual replay:
 
 ```bash
-piton replay --config piton.yaml --traces ./agentgateway-spans.jsonl --strict
+uvx piton-cli replay --config piton.yaml --traces ./agentgateway-spans.jsonl --strict
 ```
 
 If replay reports `Blocked / Escalated: 0 (0.0%)`, compile straight to CEL:
 
 ```bash
-piton replay \
+uvx piton-cli replay \
   --config piton.yaml \
   --traces ./agentgateway-spans.jsonl \
   --strict \
@@ -66,29 +66,35 @@ piton replay \
 You can also export directly without replay during CI checks:
 
 ```bash
-piton export --config piton.yaml --format cel --output agentgateway-cel-policies.yaml
+uvx piton-cli export --config piton.yaml --format cel --output agentgateway-cel-policies.yaml
 ```
 
 ## Generated CEL output
 
-Piton compiles every bound — numeric ceilings, enums, `allow_domains` (with URL userinfo `@` smuggling guards), `deny_domains`, `regex` (`matches(...)`), and `max_length` (`size(...) <= N`) — into double-quoted YAML CEL rules ready for `agentgateway`:
+Piton compiles every bound — numeric ceilings (`double(...) >= 1.0`), enums, `allow_domains` (with URL-userinfo `@` smuggling guards), case-insensitive `deny_domains`, `regex` (`matches(...)`), and `max_length` (`size(...) <= N`) — into single-quoted YAML CEL rules ready for `agentgateway`:
 
 ```yaml
 policies:
   - name: allow_stripe_mcp_refund_invoice
-    match: "mcp.server == \"stripe-mcp\" && mcp.tool.name == \"refund_invoice\" && has(jwt.sub) && jwt.sub != \"\" && ..."
+    match: 'mcp.server == "stripe-mcp" && mcp.tool.name == "refund_invoice" && has(jwt.sub) && jwt.sub != "" && ...'
 ```
 
 ## Gate PRs in CI
 
-Keep your `piton.lock` and compiled CEL in sync on every pull request:
+Keep your `piton.lock` and compiled CEL in sync on every pull request, and upload the combined SARIF report (`piton scan` + `piton lock --diff`) to GitHub's Security tab:
 
 ```yaml
 - name: Piton MCP Lockfile & Agent Supply-Chain Gate
-  uses: gaussian-labs/piton@v0.5.0
+  uses: gaussian-labs/piton@v0.5.1
   with:
     probe: "true"
     sarif-file: piton.sarif
+
+- name: Upload Piton SARIF to GitHub Security
+  if: always()
+  uses: github/codeql-action/upload-sarif@v3
+  with:
+    sarif_file: piton.sarif
 ```
 
 If an upstream MCP server edits a tool schema or injects hidden prompt instructions, the PR fails before your `agentgateway` policy ever ships.

@@ -18,10 +18,10 @@ import (
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
-	"github.com/Tony-Stark2025/piton/sidecar/internal/extproc"
-	"github.com/Tony-Stark2025/piton/sidecar/internal/policy"
-	"github.com/Tony-Stark2025/piton/sidecar/internal/proxy"
-	"github.com/Tony-Stark2025/piton/sidecar/internal/store"
+	"github.com/gaussian-labs/piton/sidecar/internal/extproc"
+	"github.com/gaussian-labs/piton/sidecar/internal/policy"
+	"github.com/gaussian-labs/piton/sidecar/internal/proxy"
+	"github.com/gaussian-labs/piton/sidecar/internal/store"
 )
 
 func parseGhostEnvFile(path string, cfg policy.AgentIaCConfig) map[string]string {

@@ -39,10 +39,10 @@ mcp_servers:
             deny_domains: ["evil.example"]
 ```
 
-Verify zero false blocks against recorded traces, then emit Cedar:
+Verify zero false blocks against recorded traces (include `mcp.idempotency_key` on spans for tools with `idempotency_key: required`), then emit Cedar:
 
 ```bash
-piton replay \
+uvx piton-cli replay \
   --config piton.yaml \
   --traces .piton/traces.jsonl \
   --strict \
@@ -52,7 +52,7 @@ piton replay \
 Or compile directly:
 
 ```bash
-piton export --config piton.yaml --format cedar --output toolhive-policies.cedar
+uvx piton-cli export --config piton.yaml --format cedar --output toolhive-policies.cedar
 ```
 
 ## Notes on Cedar type semantics

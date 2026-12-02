@@ -4,7 +4,7 @@
 [![Piton CI Pipeline](https://github.com/gaussian-labs/piton/actions/workflows/ci.yml/badge.svg)](https://github.com/gaussian-labs/piton/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/gaussian-labs/piton?color=0ea5e9)](https://github.com/gaussian-labs/piton/releases)
 [![GHCR Sidecar](https://img.shields.io/badge/GHCR-piton--sidecar-2563eb?logo=docker&logoColor=white)](https://github.com/gaussian-labs/piton/pkgs/container/piton-sidecar)
-[![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](https://github.com/gaussian-labs/piton/blob/main/LICENSE)
 
 **Lockfile and static supply-chain scanner for MCP servers, Claude Code hooks, and Cursor rules.**
 
@@ -153,18 +153,26 @@ PITON_LEDGER_SIGNING_KEY="dev-secret-key-32-bytes-minimum" \
 
 ---
 
+## Gateway & IDE Integration Guides
+
+- [Using Piton with Solo.io `agentgateway` (CEL compilation & OTel replay)](https://github.com/gaussian-labs/piton/blob/main/docs/integrations/solo-agentgateway.md)
+- [Using Piton with Stacklok ToolHive (Cedar policies & IDE allowlists)](https://github.com/gaussian-labs/piton/blob/main/docs/integrations/stacklok-toolhive.md)
+
+---
+
 ## CLI Reference
 
 ```bash
-piton scan --repo .                                         # Scan Claude/Cursor hooks, tasks, rules & skills
+piton scan --repo . [--format sarif -o piton.sarif]         # Scan Claude/Cursor hooks, tasks, rules & skills
 piton init --repo . [--probe] [--manifest tools.json]       # Generate piton.yaml (shadow), piton.lock & .env.agent
-piton lock --diff [--probe | --manifest tools.json]         # PR gate: split-hash drift + shadowing + hook RCE
+piton lock --diff [--probe | --manifest tools.json]         # PR gate: split-hash drift + shadowing + hook RCE (--format sarif)
 piton lock --update [--probe | --manifest tools.json]       # Refresh approved lockfile hashes after review
 piton wrap --server <name> -- <stdio-mcp-cmd>               # Runtime STDIO pin & bounds for Cursor / Claude Code
 piton replay --simulate-enforce [--export cel|cedar]        # Calibrate bounds from ledger or OTel spans
+piton export --format cel|cedar|claude-managed-mcp|cursor-allowlist  # Compile piton.yaml + piton.lock for gateways & IDEs
 piton run [--collector-url URL] -- <agent-cmd>              # Zero-secret local agent runner (auto-fetches sidecar)
-piton top --traces .piton/traces.jsonl [--follow]      # Live PII-tokenized flight recorder
-piton ledger-verify --traces .piton/traces.jsonl       # Verify Go↔Python HMAC chain integrity
+piton top --traces .piton/traces.jsonl [--follow]           # Live PII-tokenized flight recorder
+piton ledger-verify --traces .piton/traces.jsonl            # Verify Go↔Python HMAC chain integrity
 piton control-plane --host 127.0.0.1 --port 8090            # Fleet ledger collector, MRTR bridge & SOC2 export UI
 ```
 

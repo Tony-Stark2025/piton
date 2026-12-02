@@ -253,10 +253,14 @@ piton wrap --enforce --server github -- npx -y @modelcontextprotocol/server-gith
         <button type="button" class="copy-btn" data-copy="gha-code">Copy</button>
       </div>
       <pre><code id="gha-code">- name: Piton — AI Agent Supply-Chain &amp; MCP Lockfile Gate
-  uses: gaussian-labs/piton@v0.5.0
+  uses: gaussian-labs/piton@v0.5.1
   with:
-    scan-only: "true" # or probe: "true" to also diff live MCP manifests</code></pre>
+    scan-only: "true" # or probe: "true" to also diff live MCP manifests
+    sarif-file: piton.sarif</code></pre>
     </div>
+
+    <h2>Gateway Integration Guides</h2>
+    <p class="sub">Compile calibrated policies from git-reviewed <code>piton.yaml</code> straight into your existing MCP gateway: <a href="https://github.com/gaussian-labs/piton/blob/main/docs/integrations/solo-agentgateway.md">Solo.io <code>agentgateway</code> (CEL)</a> &middot; <a href="https://github.com/gaussian-labs/piton/blob/main/docs/integrations/stacklok-toolhive.md">Stacklok ToolHive (Cedar)</a>.</p>
 
     <h2>Enterprise Envoy Sidecar (GHCR)</h2>
     <p class="sub">Multi-arch distroless Go sidecar (<code>linux/amd64</code>, <code>linux/arm64</code>) implementing Envoy v3 <code>ext_proc</code> gRPC with live <code>tools/list</code> rug-pull blocking, OIDC JWKS + RFC 8693 OBO, and response projection.</p>
@@ -265,16 +269,16 @@ piton wrap --enforce --server github -- npx -y @modelcontextprotocol/server-gith
         <span>GHCR &amp; Helm</span>
         <button type="button" class="copy-btn" data-copy="helm-code">Copy</button>
       </div>
-      <pre><code id="helm-code">docker pull ghcr.io/gaussian-labs/piton-sidecar:0.5.0
+      <pre><code id="helm-code">docker pull ghcr.io/gaussian-labs/piton-sidecar:0.5.1
 
 helm install piton-sidecar ./deploy/helm/piton-sidecar \
   --set image.repository=ghcr.io/gaussian-labs/piton-sidecar \
-  --set image.tag=0.5.0</code></pre>
+  --set image.tag=0.5.1</code></pre>
     </div>
 
     <footer>
-      <span>Piton v0.5.0 &middot; MIT License &middot; Built by <a href="https://www.gaussianlabs.dev">Gaussian Labs</a></span>
-      <span><a href="https://github.com/gaussian-labs/piton">github.com/gaussian-labs/piton</a></span>
+      <span>Piton v0.5.1 &middot; MIT License &middot; Built by <a href="https://www.gaussianlabs.dev">Gaussian Labs</a></span>
+      <span><a href="https://github.com/gaussian-labs/piton">github.com/gaussian-labs/piton</a> &middot; <a href="https://github.com/marketplace/actions/piton-mcp-lockfile-ai-agent-supply-chain-gate">GitHub Marketplace</a></span>
     </footer>
   </div>
 

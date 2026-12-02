@@ -6,8 +6,8 @@ Security fixes are released for the latest minor version of Piton (`piton-cli` a
 
 | Version | Supported |
 | :--- | :---: |
-| `0.4.x` | ✅ |
-| `< 0.4.0` | ❌ |
+| `0.5.x` | ✅ |
+| `< 0.5.0` | ❌ |
 
 ## Reporting a Vulnerability
 

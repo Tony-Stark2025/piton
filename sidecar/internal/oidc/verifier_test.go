@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tony-Stark2025/piton/sidecar/internal/oidc"
+	"github.com/gaussian-labs/piton/sidecar/internal/oidc"
 )
 
 func b64url(b []byte) string {

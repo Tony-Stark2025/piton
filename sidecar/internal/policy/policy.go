@@ -23,8 +23,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Tony-Stark2025/piton/sidecar/internal/oidc"
-	"github.com/Tony-Stark2025/piton/sidecar/internal/store"
+	"github.com/gaussian-labs/piton/sidecar/internal/oidc"
+	"github.com/gaussian-labs/piton/sidecar/internal/store"
 )
 
 const (

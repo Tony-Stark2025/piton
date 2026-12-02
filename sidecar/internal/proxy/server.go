@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tony-Stark2025/piton/sidecar/internal/policy"
-	"github.com/Tony-Stark2025/piton/sidecar/internal/scrub"
+	"github.com/gaussian-labs/piton/sidecar/internal/policy"
+	"github.com/gaussian-labs/piton/sidecar/internal/scrub"
 )
 
 const maxBodyBytes = 10 << 20 // 10 MiB safety limit against memory exhaustion

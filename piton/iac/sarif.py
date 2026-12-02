@@ -11,6 +11,7 @@ in the GitHub Security tab.
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import quote
 
 from piton import __version__
 from piton.iac.agent_config_lint import AgentConfigScanResult
@@ -20,6 +21,8 @@ from piton.iac.poisoning_lint import LintSeverity, PoisoningFinding
 SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 SARIF_VERSION = "2.1.0"
 PITON_INFO_URI = "https://www.gaussianlabs.dev"
+_KNOWN_FILE_SUFFIXES = (".json", ".jsonc", ".md", ".mdc", ".yaml", ".yml", ".lock", ".txt", ".sh", ".bash")
+_KNOWN_FILE_NAMES = (".cursorrules", "CLAUDE.md", "AGENTS.md")
 
 
 def _severity_to_sarif(severity: LintSeverity) -> tuple[str, str]:
@@ -37,7 +40,7 @@ def _normalize_artifact_uri(raw_path: str, fallback: str = "piton.lock") -> str:
     cleaned = cleaned.lstrip("/")
     if not cleaned or "://" in cleaned or cleaned.startswith(".."):
         return fallback
-    return cleaned
+    return quote(cleaned, safe="/:@-._~!$&'()*+,;=")
 
 
 def _build_sarif_envelope(rules: Dict[str, Dict[str, Any]], results: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -69,6 +72,16 @@ def _register_rule(
     tags: Optional[List[str]] = None,
 ) -> None:
     if rule_id in rules:
+        existing = rules[rule_id]
+        try:
+            existing_sev = float(existing.get("properties", {}).get("security-severity", "0"))
+            incoming_sev = float(security_severity)
+        except ValueError:
+            existing_sev = 0.0
+            incoming_sev = 0.0
+        if incoming_sev > existing_sev:
+            existing["defaultConfiguration"]["level"] = level
+            existing["properties"]["security-severity"] = security_severity
         return
     rules[rule_id] = {
         "id": rule_id,
@@ -80,6 +93,19 @@ def _register_rule(
             "tags": tags or ["security", "ai-agent", "supply-chain"],
         },
     }
+
+
+def _looks_like_file_path(server_name: str, tool_name: str) -> bool:
+    if server_name in ("agent-config", "agent-rules", "mcp-config"):
+        return True
+    if not tool_name:
+        return False
+    if "/" in tool_name or "\\" in tool_name:
+        return True
+    low = tool_name.lower()
+    if tool_name in _KNOWN_FILE_NAMES or low.endswith(_KNOWN_FILE_SUFFIXES):
+        return True
+    return False
 
 
 def findings_to_sarif(
@@ -101,11 +127,7 @@ def findings_to_sarif(
         )
 
         # Agent config findings place the relative file path in `tool_name`
-        looks_like_file = (
-            f.server_name in ("agent-config", "agent-rules", "mcp-config")
-            or "/" in f.tool_name
-            or "." in f.tool_name
-        )
+        looks_like_file = _looks_like_file_path(f.server_name, f.tool_name)
         uri = _normalize_artifact_uri(f.tool_name if looks_like_file else default_uri, fallback=default_uri)
 
         msg = f"[{f.severity.value.upper()}] {f.message}"
@@ -150,7 +172,12 @@ def lockfile_diff_to_sarif(
     """Converts `piton lock --diff` drifts into an OASIS SARIF v2.1.0 payload."""
     rules: Dict[str, Dict[str, Any]] = {}
     results: List[Dict[str, Any]] = []
-    lock_uri = _normalize_artifact_uri(str(lockfile_path.name) if lockfile_path else "piton.lock", fallback="piton.lock")
+    raw_lock_uri = (
+        lockfile_path.as_posix()
+        if (lockfile_path and not lockfile_path.is_absolute())
+        else (lockfile_path.name if lockfile_path else "piton.lock")
+    )
+    lock_uri = _normalize_artifact_uri(raw_lock_uri, fallback="piton.lock")
 
     for d in diff_result.drifts:
         rule_id = f"PITON_LOCK_{d.kind.value.upper()}"
@@ -197,4 +224,29 @@ def lockfile_diff_to_sarif(
             }
         )
 
+    return _build_sarif_envelope(rules, results)
+
+
+def merge_sarif_documents(*docs: Dict[str, Any]) -> Dict[str, Any]:
+    """Merges multiple Piton SARIF v2.1.0 documents into a single combined SARIF report."""
+    rules: Dict[str, Dict[str, Any]] = {}
+    results: List[Dict[str, Any]] = []
+    for doc in docs:
+        if not isinstance(doc, dict):
+            continue
+        for run in doc.get("runs", []):
+            driver = run.get("tool", {}).get("driver", {})
+            for rule in driver.get("rules", []):
+                rid = rule.get("id")
+                if not rid:
+                    continue
+                _register_rule(
+                    rules,
+                    rule_id=rid,
+                    short_text=rule.get("shortDescription", {}).get("text", rid),
+                    level=rule.get("defaultConfiguration", {}).get("level", "warning"),
+                    security_severity=str(rule.get("properties", {}).get("security-severity", "5.0")),
+                    tags=rule.get("properties", {}).get("tags"),
+                )
+            results.extend(run.get("results", []))
     return _build_sarif_envelope(rules, results)

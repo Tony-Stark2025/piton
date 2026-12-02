@@ -14,6 +14,7 @@ Implements the Agent Control Loop validated by late-2026 production systems:
    0% false blocks before flipping production traffic from `shadow` to `enforce`.
 """
 
+from datetime import datetime, timezone
 from enum import Enum
 import hashlib
 import hmac
@@ -555,6 +556,18 @@ class ReplayReport(BaseModel):
     ready_to_enforce: bool
 
 
+def _parse_record_timestamp(ts: Optional[str]) -> Optional[float]:
+    if not ts:
+        return None
+    try:
+        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except ValueError:
+        return None
+
+
 def replay_traces(
     config: AgentIaCConfig,
     records: List[DecisionLedgerRecord],
@@ -566,6 +579,8 @@ def replay_traces(
     before promoting from `shadow` to `enforce`.
     """
     trace_counts: Dict[Tuple[str, str, str], int] = {}
+    # Rolling 1-hour sliding windows per (principal, server, tool): list of (epoch_sec, numeric_sum_val)
+    hourly_windows: Dict[Tuple[str, str, str], List[Tuple[Optional[float], float]]] = {}
     violations_by_rule: Dict[str, int] = {}
 
     # Track observed values that triggered violations for concrete bound calibration
@@ -582,6 +597,30 @@ def replay_traces(
         key = (rec.traceparent, rec.server_name, rec.tool_name)
         trace_counts[key] = trace_counts.get(key, 0) + 1
 
+        srv_pol = config.mcp_servers.get(rec.server_name)
+        tool_pol = srv_pol.tools.get(rec.tool_name) if srv_pol else None
+        sum_param = (
+            tool_pol.rate_limit.sum_parameter
+            if (tool_pol and tool_pol.rate_limit and tool_pol.rate_limit.sum_parameter)
+            else "amount"
+        )
+        raw_val = rec.tokenized_arguments.get(sum_param)
+        call_sum_val = (
+            float(raw_val)
+            if isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool) and math.isfinite(float(raw_val))
+            else 0.0
+        )
+
+        h_key = (rec.obo_principal or "__anonymous__", rec.server_name, rec.tool_name)
+        ts_sec = _parse_record_timestamp(getattr(rec, "timestamp_utc", None))
+        window = hourly_windows.setdefault(h_key, [])
+        if ts_sec is not None:
+            cutoff = ts_sec - 3600.0
+            window[:] = [(t, v) for (t, v) in window if t is None or t >= cutoff]
+        window.append((ts_sec, call_sum_val))
+        principal_hourly_calls = len(window)
+        principal_hourly_sum = sum(v for _, v in window)
+
         ev = evaluate_tool_call_against_policy(
             config=config,
             server_name=rec.server_name,
@@ -590,6 +629,8 @@ def replay_traces(
             obo_principal=rec.obo_principal,
             idempotency_key=rec.idempotency_key,
             trace_tool_call_count=trace_counts[key],
+            principal_hourly_calls=principal_hourly_calls,
+            principal_hourly_sum=principal_hourly_sum,
             simulate_enforce=simulate_enforce,
         )
 
@@ -780,10 +821,10 @@ def _cedar_str(value: str) -> str:
     return json.dumps(str(value), ensure_ascii=False)
 
 
-def _cedar_like_pattern(prefix: str, literal: str) -> str:
+def _cedar_like_pattern(prefix: str, literal: str, suffix: str = "") -> str:
     """
-    Formats a Cedar `like` pattern string literal where `prefix` contains intentional
-    wildcards (e.g. `*@`) and `literal` is an untrusted domain/string whose `\\`, `"`,
+    Formats a Cedar `like` pattern string literal where `prefix`/`suffix` contain intentional
+    wildcards (e.g. `*@`, `/*`) and `literal` is an untrusted domain/string whose `\\`, `"`,
     and `*` characters are escaped exactly once for Cedar's `like` grammar.
     """
     escaped = (
@@ -792,7 +833,7 @@ def _cedar_like_pattern(prefix: str, literal: str) -> str:
         .replace('"', '\\"')
         .replace("*", "\\*")
     )
-    return f'"{prefix}{escaped}"'
+    return f'"{prefix}{escaped}{suffix}"'
 
 
 def _use_cedar_long_for_bound(b: ParameterBound) -> bool:
@@ -856,9 +897,9 @@ def export_cel_policies(config: AgentIaCConfig) -> str:
                 arg_str = f"string({arg_expr})"
                 p_checks: List[str] = []
                 if b.min is not None:
-                    p_checks.append(f"double({arg_expr}) >= {b.min}")
+                    p_checks.append(f"double({arg_expr}) >= {float(b.min)}")
                 if b.max is not None:
-                    p_checks.append(f"double({arg_expr}) <= {b.max}")
+                    p_checks.append(f"double({arg_expr}) <= {float(b.max)}")
                 if b.enum:
                     enum_lit = json.dumps(b.enum, ensure_ascii=False)
                     p_checks.append(f"{arg_expr} in {enum_lit}")
@@ -868,7 +909,8 @@ def export_cel_policies(config: AgentIaCConfig) -> str:
                     p_checks.append(f"{arg_str}.matches({_cel_str(b.regex)})")
                 if b.allow_domains:
                     dom_expr = " || ".join(
-                        f"{arg_str}.endsWith({_cel_str('@' + d.lower())})" for d in b.allow_domains
+                        f"{arg_str}.matches({_cel_str(r'(?i)^(?:[^@\s]+@)?' + re.escape(d.lower()) + r'$')})"
+                        for d in b.allow_domains
                     )
                     # Reject URL-userinfo smuggling such as https://evil.com/?x=@acme.com
                     p_checks.append(
@@ -876,7 +918,7 @@ def export_cel_policies(config: AgentIaCConfig) -> str:
                     )
                 if b.deny_domains:
                     deny_expr = " || ".join(
-                        f"{arg_str}.endsWith({_cel_str('@' + d.lower())}) || {arg_str} == {_cel_str(d.lower())}"
+                        f"{arg_str}.matches({_cel_str(r'(?i)^\s*(?:[^@\s]+@|https?://(?:[^/@\s]+@)?)?(?:[a-z0-9-]+\.)*' + re.escape(d.lower()) + r'(?::\d+)?(?:/.*)?\s*$')})"
                         for d in b.deny_domains
                     )
                     p_checks.append(f"!({deny_expr})")
@@ -937,23 +979,43 @@ def export_cedar_policies(config: AgentIaCConfig) -> str:
                     else:
                         p_checks.append(f"{arg_ref}.lessThanOrEqual({_format_cedar_decimal(b.max)})")
                 if b.enum:
-                    enum_expr = " || ".join(f"{arg_ref} == {json.dumps(v, ensure_ascii=False)}" for v in b.enum)
-                    p_checks.append(f"({enum_expr})")
+                    enum_parts: List[str] = []
+                    for v in b.enum:
+                        if isinstance(v, bool):
+                            enum_parts.append(f"{arg_ref} == {'true' if v else 'false'}")
+                        elif isinstance(v, int):
+                            enum_parts.append(f"{arg_ref} == {v}")
+                        elif isinstance(v, float):
+                            enum_parts.append(f"{arg_ref} == {_format_cedar_decimal(v)}")
+                        else:
+                            enum_parts.append(f"{arg_ref} == {_cedar_str(str(v))}")
+                    p_checks.append(f"({' || '.join(enum_parts)})")
                 if b.allow_domains:
                     dom_expr = " || ".join(
-                        f"{arg_ref} like {_cedar_like_pattern('*@', d.lower())}"
+                        f"{arg_ref} like {_cedar_like_pattern('*@', d.lower())} || {arg_ref} == {_cedar_str(d.lower())}"
                         for d in b.allow_domains
                     )
-                    # Reject URL-userinfo smuggling such as https://evil.com/?x=@acme.com
+                    # Reject URL-userinfo & whitespace smuggling such as https://evil.com/?x=@acme.com or "a@evil.com @acme.com"
                     p_checks.append(
-                        f'!({arg_ref} like "*://*") && !({arg_ref} like "*?*") && !({arg_ref} like "*/*") && ({dom_expr})'
+                        f'!({arg_ref} like "*://*") && !({arg_ref} like "*?*") && !({arg_ref} like "*/*") && !({arg_ref} like "* *") && !({arg_ref} like "*@*@*") && ({dom_expr})'
                     )
                 if b.deny_domains:
-                    deny_expr = " || ".join(
-                        f"{arg_ref} like {_cedar_like_pattern('*@', d.lower())} || {arg_ref} == {_cedar_str(d.lower())}"
-                        for d in b.deny_domains
+                    deny_parts: List[str] = []
+                    for d in b.deny_domains:
+                        dl = d.lower()
+                        deny_parts.append(
+                            f"{arg_ref} like {_cedar_like_pattern('*@', dl)} || "
+                            f"{arg_ref} like {_cedar_like_pattern('*@*.', dl)} || "
+                            f"{arg_ref} == {_cedar_str(dl)} || "
+                            f"{arg_ref} like {_cedar_like_pattern('*://', dl, '/*')} || "
+                            f"{arg_ref} like {_cedar_like_pattern('*://', dl)} || "
+                            f"{arg_ref} like {_cedar_like_pattern('*://*.', dl, '/*')} || "
+                            f"{arg_ref} like {_cedar_like_pattern('*://*.', dl)}"
+                        )
+                    p_checks.append(f"!({' || '.join(deny_parts)})")
+                    notes.append(
+                        f"// NOTE: Cedar lacks toLower(); lowercase/trim `{pname}` at the Piton sidecar or gateway before Cedar evaluation."
                     )
-                    p_checks.append(f"!({deny_expr})")
                 if b.max_length is not None:
                     notes.append(
                         f"// NOTE: Cedar lacks string length(); enforce `{pname}.max_length <= {int(b.max_length)}` via Piton sidecar or JSON Schema."

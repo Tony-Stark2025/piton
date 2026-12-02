@@ -14,8 +14,8 @@ import (
 	ext_procv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	typev3 "github.com/envoyproxy/go-control-plane/envoy/type/v3"
 
-	"github.com/Tony-Stark2025/piton/sidecar/internal/policy"
-	"github.com/Tony-Stark2025/piton/sidecar/internal/scrub"
+	"github.com/gaussian-labs/piton/sidecar/internal/policy"
+	"github.com/gaussian-labs/piton/sidecar/internal/scrub"
 )
 
 // Server implements the official Envoy v3 `envoy.service.ext_proc.v3.ExternalProcessor`

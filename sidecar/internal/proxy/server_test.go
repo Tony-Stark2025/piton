@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tony-Stark2025/piton/sidecar/internal/policy"
-	"github.com/Tony-Stark2025/piton/sidecar/internal/proxy"
-	"github.com/Tony-Stark2025/piton/sidecar/internal/scrub"
+	"github.com/gaussian-labs/piton/sidecar/internal/policy"
+	"github.com/gaussian-labs/piton/sidecar/internal/proxy"
+	"github.com/gaussian-labs/piton/sidecar/internal/scrub"
 )
 
 func floatPtr(v float64) *float64 { return &v }

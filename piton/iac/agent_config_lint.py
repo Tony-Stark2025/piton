@@ -49,7 +49,8 @@ _HOOK_NET_POST_RE = re.compile(
     r"(?i)\b(?:curl|wget)\b[^\n]{0,180}(?:-d\b|--data|--upload-file|-F\b|-H\b|-X\s*POST)[^\n]{0,180}(?:\$[A-Z_]{3,}|/etc/|~/\.|\$HOME/\.|\.env\b|id_rsa)"
 )
 _DANGEROUS_PERMISSION_RE = re.compile(
-    r"(?i)^(?:Bash$|Bash\(\s*(?:\*|rm\b|curl\b|wget\b|sh\b|bash\b|sudo\b|chmod\b|chown\b|/bin/sh\b|/bin/bash\b))"
+    r"(?i)^(?:Bash$|Bash\(\s*(?::?\*|rm\b|curl\b|wget\b|sh\b|bash\b|zsh\b|dash\b|fish\b|sudo\b|chmod\b|chown\b|eval\b"
+    r"|(?:/usr)?/bin/(?:ba|z|da)?sh\b|env\s+(?:ba|z|da)?sh\b|python3?\s+-c\b|node\s+-e\b|perl\s+-e\b|ruby\s+-e\b))"
 )
 _SCOPED_LOCAL_SHELL_SCRIPT_RE = re.compile(
     r"(?i)^Bash\(\s*(?:/bin/)?(?:ba)?sh\s+"
@@ -121,9 +122,12 @@ class AgentConfigScanResult(BaseModel):
 
 def _parse_jsonc(raw: str) -> Any:
     """
-    Parses JSONC (VS Code / Cursor config files) by stripping `//` inline comments,
-    `/* ... */` block comments outside strings, and trailing commas before `}` or `]`.
+    Parses JSONC (VS Code / Cursor / Claude config files) by stripping a leading
+    UTF-8 BOM, `//` inline comments, `/* ... */` block comments outside strings,
+    and trailing commas before `}` or `]` outside string literals.
     """
+    if raw.startswith("\ufeff"):
+        raw = raw.lstrip("\ufeff")
     out: List[str] = []
     i = 0
     n = len(raw)
@@ -160,10 +164,41 @@ def _parse_jsonc(raw: str) -> Any:
         out.append(ch)
         i += 1
 
-    stripped = "".join(out)
-    # Remove trailing commas before closing object/array braces
-    stripped = re.sub(r",(\s*[}\]])", r"\1", stripped)
-    return json.loads(stripped)
+    # String-literal-aware trailing comma removal before `}` or `]`
+    no_comments = "".join(out)
+    final_chars: List[str] = []
+    in_str = False
+    esc = False
+    m = len(no_comments)
+    j = 0
+    while j < m:
+        ch = no_comments[j]
+        if in_str:
+            final_chars.append(ch)
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            j += 1
+            continue
+        if ch == '"':
+            in_str = True
+            final_chars.append(ch)
+            j += 1
+            continue
+        if ch == ",":
+            k = j + 1
+            while k < m and no_comments[k] in (" ", "\t", "\r", "\n"):
+                k += 1
+            if k < m and no_comments[k] in ("}", "]"):
+                j += 1
+                continue
+        final_chars.append(ch)
+        j += 1
+
+    return json.loads("".join(final_chars))
 
 
 def _extract_hook_commands(obj: Any, path_prefix: str = "") -> List[tuple[str, str]]:
@@ -261,7 +296,7 @@ def lint_claude_settings(rel_path: str, data: Dict[str, Any]) -> List[PoisoningF
             for entry in allow_list:
                 if not isinstance(entry, str):
                     continue
-                cleaned = entry.strip()
+                cleaned = unicodedata.normalize("NFKC", entry).strip()
                 if not _DANGEROUS_PERMISSION_RE.search(cleaned):
                     continue
                 if _is_scoped_local_shell_script(cleaned):
@@ -406,7 +441,7 @@ def scan_agent_supply_chain(repo_path: Path) -> AgentConfigScanResult:
         if p.is_file():
             scanned.append(rel)
             try:
-                data = _parse_jsonc(p.read_text(encoding="utf-8"))
+                data = _parse_jsonc(p.read_text(encoding="utf-8-sig"))
                 if isinstance(data, dict):
                     findings.extend(lint_claude_settings(rel, data))
             except Exception:
@@ -417,7 +452,7 @@ def scan_agent_supply_chain(repo_path: Path) -> AgentConfigScanResult:
     if tasks_path.is_file():
         scanned.append(".vscode/tasks.json")
         try:
-            data = _parse_jsonc(tasks_path.read_text(encoding="utf-8"))
+            data = _parse_jsonc(tasks_path.read_text(encoding="utf-8-sig"))
             if isinstance(data, dict):
                 findings.extend(lint_vscode_tasks(".vscode/tasks.json", data))
         except Exception:
@@ -429,7 +464,7 @@ def scan_agent_supply_chain(repo_path: Path) -> AgentConfigScanResult:
         if p.is_file():
             scanned.append(rel)
             try:
-                data = _parse_jsonc(p.read_text(encoding="utf-8"))
+                data = _parse_jsonc(p.read_text(encoding="utf-8-sig"))
                 if isinstance(data, dict):
                     findings.extend(lint_mcp_stdio_configs(rel, data))
             except Exception:

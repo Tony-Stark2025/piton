@@ -735,7 +735,13 @@ def _cmd_export(args: argparse.Namespace) -> int:
     elif args.format == "cedar":
         rendered = export_cedar_policies(config)
     elif args.format == "claude-managed-mcp":
-        rendered = export_claude_managed_mcp(config, lockfile=lockfile, wrap_stdio=not getattr(args, "no_wrap", False))
+        rendered = export_claude_managed_mcp(
+            config,
+            lockfile=lockfile,
+            wrap_stdio=not getattr(args, "no_wrap", False),
+            config_path=str(cfg_path),
+            lockfile_path=str(lock_path) if lockfile else None,
+        )
     elif args.format == "cursor-allowlist":
         rendered = export_cursor_allowlist(config, lockfile=lockfile)
     else:

@@ -2,8 +2,8 @@ apiVersion: v2
 name: piton-sidecar
 description: Piton Agent Control Loop — Envoy v3 gRPC ext_proc & MCP Governance Sidecar
 type: application
-version: 0.4.3
-appVersion: "0.4.3"
+version: 0.5.1
+appVersion: "0.5.1"
 keywords:
   - mcp
   - ai-agents
@@ -11,4 +11,4 @@ keywords:
   - ext-proc
   - security
   - governance
-home: https://github.com/Tony-Stark2025/piton
+home: https://github.com/gaussian-labs/piton

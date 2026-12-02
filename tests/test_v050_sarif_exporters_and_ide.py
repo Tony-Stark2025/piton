@@ -72,9 +72,14 @@ def test_cel_exporter_supports_deny_domains_regex_max_length_and_valid_yaml():
     refund_pol = next(p for p in parsed["policies"] if p["name"] == "allow_stripe_mcp_refund_invoice")
     expr = refund_pol["match"]
 
+    # Explicit float bounds for strict CEL double(...) >= / <= comparisons
+    assert 'double(mcp.tool.arguments["amount"]) >= 1.0' in expr
+    assert 'double(mcp.tool.arguments["amount"]) <= 50.0' in expr
     assert 'size(string(mcp.tool.arguments["customer_email"])) <= 120' in expr
     assert '.matches("^[a-z0-9._%+-]+@acme\\\\.com$")' in expr
-    assert 'endsWith("@evil.example")' in expr
+    # Case-insensitive + URL/subdomain deny_domains RE2 regex
+    assert "evil\\\\.example" in expr
+    assert "(?i)" in expr
     assert "quoted'value" in expr
 
 
@@ -173,7 +178,11 @@ def test_claude_managed_mcp_and_cursor_allowlist_exporters(tmp_path: Path):
     assert claude["mcpServers"]["stripe-mcp"]["url"] == "https://mcp.example.com/stripe"
     assert claude["mcpServers"]["local-fs"]["command"] == "piton"
     assert claude["mcpServers"]["local-fs"]["args"][:4] == ["wrap", "--enforce", "--server", "local-fs"]
-    assert claude["deniedMcpServers"] == [{"serverName": "*"}]
+    assert "--traces" in claude["mcpServers"]["local-fs"]["args"]
+    # Must NOT emit self-blocking deniedMcpServers=["*"] alongside allowedMcpServers
+    assert "deniedMcpServers" not in claude
+    local_allowed = next(s for s in claude["allowedMcpServers"] if s["serverName"] == "local-fs")
+    assert local_allowed["serverCommand"] == ["piton", *claude["mcpServers"]["local-fs"]["args"]]
     assert claude["x-piton"]["lockfile_sha256"] == lock.canonical_sha256()
 
     cursor_raw = export_cursor_allowlist(cfg, lockfile=lock)
@@ -193,5 +202,7 @@ def test_claude_managed_mcp_and_cursor_allowlist_exporters(tmp_path: Path):
     out_cursor = tmp_path / "cursor-allowlist.json"
     assert cli_main(["export", "--config", str(cfg_path), "--lockfile", str(lock_path), "--format", "claude-managed-mcp", "-o", str(out_claude)]) == 0
     assert cli_main(["export", "--config", str(cfg_path), "--lockfile", str(lock_path), "--format", "cursor-allowlist", "-o", str(out_cursor)]) == 0
-    assert json.loads(out_claude.read_text(encoding="utf-8"))["deniedMcpServers"] == [{"serverName": "*"}]
+    exported_claude = json.loads(out_claude.read_text(encoding="utf-8"))
+    assert "deniedMcpServers" not in exported_claude
+    assert "--config" in exported_claude["mcpServers"]["local-fs"]["args"]
     assert json.loads(out_cursor.read_text(encoding="utf-8"))["defaultPolicy"] == "deny"

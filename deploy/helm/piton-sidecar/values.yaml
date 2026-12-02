@@ -1,8 +1,8 @@
 replicaCount: 2
 
 image:
-  repository: ghcr.io/tony-stark2025/piton-sidecar
-  tag: "0.4.3"
+  repository: ghcr.io/gaussian-labs/piton-sidecar
+  tag: "0.5.1"
   pullPolicy: IfNotPresent
 
 service:

@@ -22,9 +22,9 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
-	"github.com/Tony-Stark2025/piton/sidecar/internal/extproc"
-	"github.com/Tony-Stark2025/piton/sidecar/internal/policy"
-	"github.com/Tony-Stark2025/piton/sidecar/internal/scrub"
+	"github.com/gaussian-labs/piton/sidecar/internal/extproc"
+	"github.com/gaussian-labs/piton/sidecar/internal/policy"
+	"github.com/gaussian-labs/piton/sidecar/internal/scrub"
 )
 
 func floatPtr(v float64) *float64 { return &v }
