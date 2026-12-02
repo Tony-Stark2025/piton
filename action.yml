@@ -116,23 +116,7 @@ runs:
           if [ -n "${INPUT_SARIF_FILE}" ]; then
             LOCK_SARIF="$(mktemp)"
             "${CMD[@]}" --format sarif --output "${LOCK_SARIF}" >/dev/null 2>&1 || true
-            python - "${INPUT_SARIF_FILE}" "${LOCK_SARIF}" <<'PY'
-import json, sys
-from pathlib import Path
-from piton.iac.sarif import merge_sarif_documents
-
-scan_path, lock_path = Path(sys.argv[1]), Path(sys.argv[2])
-docs = []
-for p in (scan_path, lock_path):
-    if p.is_file() and p.stat().st_size > 0:
-        try:
-            docs.append(json.loads(p.read_text(encoding="utf-8")))
-        except Exception:
-            pass
-if docs:
-    merged = merge_sarif_documents(*docs)
-    scan_path.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
-PY
+            python -c 'import json, sys; from pathlib import Path; from piton.iac.sarif import merge_sarif_documents; sp, lp = Path(sys.argv[1]), Path(sys.argv[2]); docs = [json.loads(p.read_text(encoding="utf-8")) for p in (sp, lp) if p.is_file() and p.stat().st_size > 0]; sp.write_text(json.dumps(merge_sarif_documents(*docs), indent=2) + "\n", encoding="utf-8") if docs else None' "${INPUT_SARIF_FILE}" "${LOCK_SARIF}" || true
             rm -f "${LOCK_SARIF}"
           fi
         fi

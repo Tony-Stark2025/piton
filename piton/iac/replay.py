@@ -908,19 +908,25 @@ def export_cel_policies(config: AgentIaCConfig) -> str:
                 if b.regex is not None:
                     p_checks.append(f"{arg_str}.matches({_cel_str(b.regex)})")
                 if b.allow_domains:
-                    dom_expr = " || ".join(
-                        f"{arg_str}.matches({_cel_str(r'(?i)^(?:[^@\s]+@)?' + re.escape(d.lower()) + r'$')})"
-                        for d in b.allow_domains
-                    )
+                    allow_parts: List[str] = []
+                    for d in b.allow_domains:
+                        allow_pat = r"(?i)^(?:[^@\s]+@)?" + re.escape(d.lower()) + r"$"
+                        allow_parts.append(f"{arg_str}.matches({_cel_str(allow_pat)})")
+                    dom_expr = " || ".join(allow_parts)
                     # Reject URL-userinfo smuggling such as https://evil.com/?x=@acme.com
                     p_checks.append(
                         f'(!{arg_str}.contains("://") && !{arg_str}.contains("?") && !{arg_str}.contains("/") && ({dom_expr}))'
                     )
                 if b.deny_domains:
-                    deny_expr = " || ".join(
-                        f"{arg_str}.matches({_cel_str(r'(?i)^\s*(?:[^@\s]+@|https?://(?:[^/@\s]+@)?)?(?:[a-z0-9-]+\.)*' + re.escape(d.lower()) + r'(?::\d+)?(?:/.*)?\s*$')})"
-                        for d in b.deny_domains
-                    )
+                    deny_parts_cel: List[str] = []
+                    for d in b.deny_domains:
+                        deny_pat = (
+                            r"(?i)^\s*(?:[^@\s]+@|https?://(?:[^/@\s]+@)?)?(?:[a-z0-9-]+\.)*"
+                            + re.escape(d.lower())
+                            + r"(?::\d+)?(?:/.*)?\s*$"
+                        )
+                        deny_parts_cel.append(f"{arg_str}.matches({_cel_str(deny_pat)})")
+                    deny_expr = " || ".join(deny_parts_cel)
                     p_checks.append(f"!({deny_expr})")
                 if b.required:
                     preds.append(f"{p_key} in mcp.tool.arguments")
