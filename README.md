@@ -6,15 +6,15 @@
 [![GHCR Sidecar](https://img.shields.io/badge/GHCR-piton--sidecar-2563eb?logo=docker&logoColor=white)](https://github.com/gaussian-labs/piton/pkgs/container/piton-sidecar)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](https://github.com/gaussian-labs/piton/blob/main/LICENSE)
 
-**Lockfile and static supply-chain scanner for MCP servers, Claude Code hooks, and Cursor rules.**
+**The lockfile & policy compiler for MCP servers and AI coding agents.**
 
-> Don't wrap your agents in a probabilistic prompt firewall. Hammer deterministic split-hash pins into every MCP tool, Claude/Cursor hook, and schema.
+> Don't wrap your agents in a slow prompt firewall or rip out your existing gateway. Pin MCP tool contracts with split SHA-256 hashes, catch Claude/Cursor hook RCE in CI under 100ms, and compile calibrated `CEL`, `Cedar`, and IDE allowlists.
 
 ![Piton CLI Live Demo — piton scan, piton init, piton lock --diff, and piton replay exporting Cedar](https://raw.githubusercontent.com/gaussian-labs/piton/main/docs/piton_demo.gif)
 
 Every AI coding agent (`Claude Code`, `Cursor`, `Claude Desktop`, `OpenCode`) now pulls unpinned third-party MCP tool descriptions, executes `.claude/settings.json` shell hooks, and ingests `.cursor/rules` / skill markdown files straight into privileged developer sessions. One silent upstream description edit (an MCP rug pull) or a malicious PR hook turns your repo into instant RCE.
 
-**Piton** gives you a 30-second deterministic lockfile and PR gate—and scales all the way to shadow-to-enforce policy replay (`CEL`/`Cedar` export) and a production Go Envoy v3 `ext_proc` sidecar.
+**Piton** gives you a 30-second deterministic lockfile and PR gate—and compiles PII-tokenized shadow OTel traces into `CEL` (Solo.io `agentgateway` / Envoy), `Cedar` (AWS Bedrock AgentCore), and Claude Code / Cursor allowlists (with an optional Go Envoy v3 `ext_proc` reference adapter).
 
 ---
 
@@ -41,14 +41,14 @@ piton scan --repo .
 piton init --repo . --probe
 
 # 3. Wrap any local STDIO MCP server in Cursor / Claude Code to block live rug pulls & over-bounds calls
-piton wrap --enforce --server github -- npx -y @modelcontextprotocol/server-github
+piton wrap --enforce --traces "" --server github -- npx -y @modelcontextprotocol/server-github
 ```
 
 ### Drop Into Any Repo in 5 Lines of GitHub Actions
 
 ```yaml
 - name: Piton — AI Agent Supply-Chain & MCP Lockfile Gate
-  uses: gaussian-labs/piton@v0.5.0
+  uses: gaussian-labs/piton@v0.5.1
   with:
     scan-only: "true" # or `probe: "true"` / `manifest: observed_tools.json` for MCP lockfile diffs
 ```

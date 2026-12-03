@@ -185,7 +185,7 @@
     <nav>
       <a class="brand" href="https://github.com/gaussian-labs/piton">
         <span class="brand-mark">&gt;_</span>
-        piton <span class="brand-meta">v0.5.0</span>
+        piton <span class="brand-meta">v0.5.1</span>
       </a>
       <div class="nav-links">
         <a href="https://github.com/gaussian-labs/piton">GitHub</a>
@@ -204,7 +204,7 @@
       <a class="btn btn-primary" href="https://github.com/gaussian-labs/piton">View on GitHub</a>
       <a class="btn btn-secondary" href="https://pypi.org/project/piton-cli/">PyPI (piton-cli)</a>
       <a class="btn btn-secondary" href="https://github.com/gaussian-labs/piton-vuln-demo">Try Vulnerable Demo Repo</a>
-      <a class="btn btn-secondary" href="https://github.com/gaussian-labs/piton/releases/tag/v0.5.0">Release v0.5.0</a>
+      <a class="btn btn-secondary" href="https://github.com/gaussian-labs/piton/releases/tag/v0.5.1">Release v0.5.1</a>
     </div>
 
     <div class="code-shell">
@@ -225,7 +225,7 @@ pipx install piton-cli   # or: pip install piton-cli
 piton init --repo . --probe
 
 # Wrap any local STDIO MCP server in Cursor or Claude Code:
-piton wrap --enforce --server github -- npx -y @modelcontextprotocol/server-github</code></pre>
+piton wrap --enforce --traces "" --server github -- npx -y @modelcontextprotocol/server-github</code></pre>
     </div>
 
     <img class="demo-img" src="./piton_demo.gif" alt="Piton CLI live demo: piton scan, piton init, piton lock --diff, and piton replay exporting Cedar" />
