@@ -36,7 +36,11 @@ from piton.iac.lockfile import (
     render_diff_markdown,
     verify_tools_list,
 )
-from piton.iac.ide_exporters import export_claude_managed_mcp, export_cursor_allowlist
+from piton.iac.ide_exporters import (
+    export_claude_managed_mcp,
+    export_copilot_managed_settings,
+    export_cursor_allowlist,
+)
 from piton.iac.mcp_probe import probe_configured_servers, wrap_stdio_mcp
 from piton.iac.sarif import agent_scan_to_sarif, lockfile_diff_to_sarif
 from piton.iac.scanner import scan_repository, write_init_artifacts
@@ -104,6 +108,44 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     return 1 if cfg_scan.critical_or_high_count > 0 else 0
 
 
+def _load_manifest_file(manifest_path: Path) -> Dict[str, List[Dict[str, Any]]]:
+    """
+    Loads and strictly validates an observed MCP tools manifest JSON file.
+    Accepts either:
+      1. Flat format:    { "<server_name>": [ { "name": "...", ... }, ... ] }
+      2. Wrapped format: { "servers": { "<server_name>": { "tools": [...] } | [...] } }
+    Fails closed (raises ValueError) on invalid schemas so Piton never synthesizes phantom servers.
+    """
+    raw = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError("Manifest JSON must be a non-empty object mapping server_name -> list of tool dicts.")
+
+    # Auto-unwrap {"servers": {...}} wrapper if present as the sole top-level container
+    if set(raw.keys()) == {"servers"} and isinstance(raw["servers"], dict):
+        raw = raw["servers"]
+
+    normalized: Dict[str, List[Dict[str, Any]]] = {}
+    for srv_name, entry in raw.items():
+        if not isinstance(srv_name, str) or not srv_name.strip():
+            raise ValueError("Manifest server names must be non-empty strings.")
+        if isinstance(entry, dict) and isinstance(entry.get("tools"), list):
+            tools = entry["tools"]
+        elif isinstance(entry, list):
+            tools = entry
+        else:
+            raise ValueError(
+                f"Invalid manifest entry for server '{srv_name}': expected a list of tool objects "
+                f"(or an object with a 'tools' list), got {type(entry).__name__}."
+            )
+        for idx, t in enumerate(tools):
+            if not isinstance(t, dict) or not isinstance(t.get("name"), str) or not t["name"].strip():
+                raise ValueError(
+                    f"Invalid tool definition at '{srv_name}[{idx}]': each tool must be an object with a non-empty string 'name'."
+                )
+        normalized[srv_name] = tools
+    return normalized
+
+
 def _cmd_init(args: argparse.Namespace) -> int:
     repo = Path(args.repo).resolve()
     # Always run static coding-agent supply-chain scan BEFORE any live probing to prevent RCE.
@@ -118,7 +160,11 @@ def _cmd_init(args: argparse.Namespace) -> int:
 
     live_tools: Optional[Dict[str, List[Dict[str, Any]]]] = None
     if args.manifest:
-        live_tools = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+        try:
+            live_tools = _load_manifest_file(Path(args.manifest))
+        except Exception as exc:
+            print(f"Error: invalid manifest '{args.manifest}': {exc}", file=sys.stderr)
+            return 2
     elif args.probe:
         if agent_cfg_scan.critical_or_high_count > 0 and not args.allow_poisoned:
             print(
@@ -150,11 +196,15 @@ def _cmd_init(args: argparse.Namespace) -> int:
             res.config.mcp_servers.pop(srv_name, None)
             res.lockfile.servers.pop(srv_name, None)
 
-    paths = write_init_artifacts(repo, res)
+    existed_yaml = (repo / "piton.yaml").exists()
+    force_overwrite = bool(getattr(args, "force", False))
+    paths = write_init_artifacts(repo, res, force=force_overwrite)
 
     print(f"Piton initialized for agent '{res.config.agent.id}' (mode={res.config.agent.mode.value})")
     all_discovered = list(dict.fromkeys(res.discovered_files + agent_cfg_scan.scanned_files))
     print(f"  Discovered files: {', '.join(all_discovered) or 'none'}")
+    if existed_yaml and not force_overwrite:
+        print(f"  Preserved existing piton.yaml (pass --force to overwrite)")
     for label, p in paths.items():
         print(f"  Wrote {label}: {p}")
 
@@ -164,7 +214,8 @@ def _cmd_init(args: argparse.Namespace) -> int:
         for f in all_findings:
             target = f"{f.server_name}: {f.tool_name}" if f.server_name in ("agent-config", "agent-rules", "mcp-config") else f"{f.server_name}.{f.tool_name}"
             print(f"  - [{f.severity.value.upper()}] {target} ({f.rule_id}): {f.message}")
-        if not args.allow_poisoned:
+        has_blocking = any(f.severity.value in ("critical", "high") for f in all_findings)
+        if not args.allow_poisoned and has_blocking:
             if any(f.severity.value in ("critical", "high") for f in res.poisoning_findings) or quarantined_mcp_servers:
                 print("  Quarantined CRITICAL/HIGH MCP servers/tools were excluded from piton.yaml and piton.lock.")
             return 2
@@ -182,9 +233,11 @@ def _cmd_lock(args: argparse.Namespace) -> int:
         if not manifest_path.is_file():
             print(f"Error: manifest file not found at {manifest_path}.", file=sys.stderr)
             return 1
-        manifest_data: Dict[str, List[Dict[str, Any]]] = json.loads(
-            manifest_path.read_text(encoding="utf-8")
-        )
+        try:
+            manifest_data = _load_manifest_file(manifest_path)
+        except Exception as exc:
+            print(f"Error: invalid manifest '{manifest_path}': {exc}", file=sys.stderr)
+            return 2
     elif args.probe and config is not None:
         if not getattr(args, "no_agent_scan", False):
             repo_dir = Path(getattr(args, "repo", ".") or ".").resolve()
@@ -239,6 +292,21 @@ def _cmd_lock(args: argparse.Namespace) -> int:
     if args.diff:
         new_lock, poison_findings = build_lockfile_from_servers(servers_for_lock, allow_poisoned=True)
         diff_res = diff_lockfiles(existing_lock, new_lock)
+        # Fail closed if pinned servers exist in piton.lock but NONE matched the observed manifest
+        if existing_lock.servers and not (set(existing_lock.servers.keys()) & set(new_lock.servers.keys())):
+            diff_res.drifts.append(
+                ManifestDriftItem(
+                    server_name="*",
+                    tool_name="*",
+                    kind=DriftKind.PROBE_ERROR,
+                    action=DriftAction.BLOCK,
+                    message=(
+                        "Observed manifest matched 0 pinned servers in piton.lock "
+                        f"(expected one of: {', '.join(sorted(existing_lock.servers.keys()))})."
+                    ),
+                )
+            )
+            diff_res.blocked_count += 1
         diff_res.drifts.extend(shadowing)
         diff_res.blocked_count += len(shadowing)
         # Fail closed when a pinned server fails live probing
@@ -650,18 +718,19 @@ def _cmd_wrap(args: argparse.Namespace) -> int:
     config = AgentIaCConfig.load_file(cfg_path)
     lockfile = ManifestLockfile.load_file(Path(args.lockfile)) if Path(args.lockfile).is_file() else None
     enforce_mode = bool(getattr(args, "enforce", False)) or config.agent.mode == EnforcementMode.ENFORCE
+    traces_target = "" if getattr(args, "no_traces", False) else (args.traces or "")
     raw_signing_key = os.getenv("PITON_LEDGER_SIGNING_KEY", "").strip()
     if not raw_signing_key:
-        if enforce_mode and args.traces and not getattr(args, "insecure_dev_key", False):
+        if enforce_mode and traces_target and not getattr(args, "insecure_dev_key", False):
             print(
                 "Error: PITON_LEDGER_SIGNING_KEY must be set in enforce mode (refusing hardcoded fallback; "
-                "pass --insecure-dev-key only for local development).",
+                "pass --no-traces or --insecure-dev-key for local development).",
                 file=sys.stderr,
             )
             return 1
         raw_signing_key = "piton-ledger-signing-key"
     signing_key = raw_signing_key.encode("utf-8")
-    ledger = SignedDecisionLedger(Path(args.traces), signing_key=signing_key) if args.traces else None
+    ledger = SignedDecisionLedger(Path(traces_target), signing_key=signing_key) if traces_target else None
     return wrap_stdio_mcp(
         args.server,
         cmd,
@@ -731,8 +800,14 @@ def _cmd_export(args: argparse.Namespace) -> int:
     lockfile = ManifestLockfile.load_file(lock_path) if lock_path.is_file() else None
 
     if args.format == "cel":
+        if not any(srv.tools for srv in config.mcp_servers.values()):
+            print("Error: piton.yaml defines 0 MCP tool policies; run `piton init --manifest ...` or `--probe` first.", file=sys.stderr)
+            return 2
         rendered = export_cel_policies(config)
     elif args.format == "cedar":
+        if not any(srv.tools for srv in config.mcp_servers.values()):
+            print("Error: piton.yaml defines 0 MCP tool policies; run `piton init --manifest ...` or `--probe` first.", file=sys.stderr)
+            return 2
         rendered = export_cedar_policies(config)
     elif args.format == "claude-managed-mcp":
         rendered = export_claude_managed_mcp(
@@ -741,9 +816,12 @@ def _cmd_export(args: argparse.Namespace) -> int:
             wrap_stdio=not getattr(args, "no_wrap", False),
             config_path=str(cfg_path),
             lockfile_path=str(lock_path) if lockfile else None,
+            binary_path=getattr(args, "binary_path", "piton"),
         )
     elif args.format == "cursor-allowlist":
         rendered = export_cursor_allowlist(config, lockfile=lockfile)
+    elif args.format == "copilot-managed-settings":
+        rendered = export_copilot_managed_settings(config, lockfile=lockfile)
     else:
         print(f"Error: unsupported export format '{args.format}'", file=sys.stderr)
         return 2
@@ -787,6 +865,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--allow-stdio-exec", action="store_true", help="Explicitly allow executing local STDIO MCP commands during --probe (scrubbed env)")
     p_init.add_argument("--probe-timeout", type=float, default=8.0, help="Per-server live probe timeout in seconds")
     p_init.add_argument("--allow-poisoned", action="store_true", help="Include tools even if poisoning lint flags them")
+    p_init.add_argument("--force", action="store_true", help="Overwrite an existing piton.yaml (otherwise preserved)")
     p_init.set_defaults(func=_cmd_init)
 
     p_compile = sub.add_parser("compile", help="Compile piton.yaml into .piton/runtime_policy.json for Go sidecar")
@@ -811,6 +890,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_wrap.add_argument("--config", default=cfg_default)
     p_wrap.add_argument("--lockfile", default=lock_default)
     p_wrap.add_argument("--traces", default=".piton/traces.jsonl")
+    p_wrap.add_argument("--no-traces", action="store_true", help="Disable signed decision ledger recording (recommended for local IDE wrap)")
     p_wrap.add_argument("--enforce", action="store_true", help="Hard-block rug pulls & bound violations even if piton.yaml is in shadow mode")
     p_wrap.add_argument("--insecure-dev-key", action="store_true", help="Allow default local dev signing key when PITON_LEDGER_SIGNING_KEY is unset")
     p_wrap.add_argument("cmd", nargs=argparse.REMAINDER, help="STDIO MCP server command (prefix with --)")
@@ -841,11 +921,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_lock.add_argument("--allow-poisoned", action="store_true")
     p_lock.set_defaults(func=_cmd_lock)
 
-    p_export = sub.add_parser("export", help="Export piton.yaml + piton.lock to CEL, Cedar, Claude Code managed-mcp.json, or Cursor allowlist")
+    p_export = sub.add_parser("export", help="Export piton.yaml + piton.lock to CEL, Cedar, Claude Code, Cursor, or GitHub Copilot")
     p_export.add_argument("--config", default=cfg_default)
     p_export.add_argument("--lockfile", default=lock_default)
-    p_export.add_argument("--format", choices=["cel", "cedar", "claude-managed-mcp", "cursor-allowlist"], required=True)
+    p_export.add_argument(
+        "--format",
+        choices=["cel", "cedar", "claude-managed-mcp", "cursor-allowlist", "copilot-managed-settings"],
+        required=True,
+    )
     p_export.add_argument("--no-wrap", action="store_true", help="For claude-managed-mcp, emit raw STDIO commands without piton wrap")
+    p_export.add_argument("--binary-path", default="piton", help="Absolute binary path for wrapped STDIO commands in Jamf/MDM exports (e.g. /usr/local/bin/piton)")
     p_export.add_argument("--output", "-o", default=None, help="Optional output file path")
     p_export.set_defaults(func=_cmd_export)
 

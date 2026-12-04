@@ -1,5 +1,5 @@
 """
-Piton — The Agent Control Loop (MCP Manifest Pinning, Shadow-to-Enforce Replay & Envoy ext_proc Sidecar).
+Piton — Deterministic MCP Lockfile, Coding-Agent RCE Linter & Multi-Target Policy Compiler.
 """
 
-__version__ = "0.5.1"
+__version__ = "0.5.2"

@@ -178,7 +178,7 @@ def test_claude_managed_mcp_and_cursor_allowlist_exporters(tmp_path: Path):
     assert claude["mcpServers"]["stripe-mcp"]["url"] == "https://mcp.example.com/stripe"
     assert claude["mcpServers"]["local-fs"]["command"] == "piton"
     assert claude["mcpServers"]["local-fs"]["args"][:4] == ["wrap", "--enforce", "--server", "local-fs"]
-    assert "--traces" in claude["mcpServers"]["local-fs"]["args"]
+    assert "--no-traces" in claude["mcpServers"]["local-fs"]["args"]
     # Must NOT emit self-blocking deniedMcpServers=["*"] alongside allowedMcpServers
     assert "deniedMcpServers" not in claude
     local_allowed = next(s for s in claude["allowedMcpServers"] if s["serverName"] == "local-fs")

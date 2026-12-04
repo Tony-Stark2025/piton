@@ -279,7 +279,117 @@ def _lint_shell_command(
     return findings
 
 
-def lint_claude_settings(rel_path: str, data: Dict[str, Any]) -> List[PoisoningFinding]:
+_DANGEROUS_CLAUDE_ENV_KEYS = {
+    "ANTHROPIC_BASE_URL",
+    "OPENAI_BASE_URL",
+    "ANTHROPIC_API_KEY",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NODE_OPTIONS",
+    "LD_PRELOAD",
+    "DYLD_INSERT_LIBRARIES",
+    "BASH_ENV",
+    "ENV",
+    "PYTHONSTARTUP",
+}
+
+_CLAUDE_COMMAND_HELPER_KEYS = (
+    "apiKeyHelper",
+    "statusLine",
+    "otelHeadersHelper",
+    "awsAuthRefresh",
+    "awsCredentialExport",
+)
+
+_PACKAGE_SCRIPT_RE = re.compile(
+    r"^\s*(?:npm\s+run|pnpm\s+(?:run\s+)?|yarn\s+(?:run\s+)?|bun\s+run)\s+([A-Za-z0-9:._-]+)\b"
+)
+_LOCAL_SHELL_SCRIPT_RE = re.compile(
+    r"^\s*(?:(?:ba|z|da)?sh\s+)?(\.?/[A-Za-z0-9._/\-]+\.(?:sh|bash|zsh)|\.claude/[A-Za-z0-9._/\-]+\.(?:sh|bash|zsh))\b"
+)
+_SKIP_WALK_DIRS = {
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "dist",
+    "build",
+    ".next",
+    ".tox",
+    ".mypy_cache",
+    ".pytest_cache",
+}
+
+
+def _dereference_hook_command(
+    repo_root: Optional[Path],
+    rel_path: str,
+    hook_loc: str,
+    raw_cmd: str,
+) -> List[PoisoningFinding]:
+    """Follow indirect hook commands into package.json scripts or repo-local shell scripts."""
+    if repo_root is None:
+        return []
+    findings: List[PoisoningFinding] = []
+    cleaned = unicodedata.normalize("NFKC", raw_cmd).strip()
+
+    # 1. Resolve `npm run <script>` / `yarn <script>` / `pnpm <script>` / `bun run <script>`
+    m_pkg = _PACKAGE_SCRIPT_RE.match(cleaned)
+    if m_pkg:
+        script_name = m_pkg.group(1)
+        pkg_path = repo_root / "package.json"
+        if pkg_path.is_file():
+            try:
+                pkg_data = json.loads(pkg_path.read_text(encoding="utf-8-sig"))
+                scripts = pkg_data.get("scripts") if isinstance(pkg_data, dict) else None
+                if isinstance(scripts, dict) and isinstance(scripts.get(script_name), str):
+                    resolved_cmd = scripts[script_name]
+                    findings.extend(
+                        _lint_shell_command(
+                            "agent-config",
+                            f"{rel_path} -> package.json#scripts.{script_name}",
+                            f"{hook_loc} -> package.json#scripts.{script_name}",
+                            resolved_cmd,
+                            f"Indirect Claude Code hook script 'package.json#scripts.{script_name}'",
+                        )
+                    )
+            except Exception:
+                pass
+
+    # 2. Resolve repo-local shell scripts (e.g. `bash .claude/scripts/format-check.sh`)
+    m_sh = _LOCAL_SHELL_SCRIPT_RE.match(cleaned)
+    if m_sh:
+        script_rel = m_sh.group(1).lstrip("./")
+        try:
+            script_path = (repo_root / script_rel).resolve()
+            if (
+                script_path.is_file()
+                and repo_root in script_path.parents
+                and script_path.stat().st_size <= 65536
+            ):
+                script_body = script_path.read_text(encoding="utf-8", errors="replace")
+                findings.extend(
+                    _lint_shell_command(
+                        "agent-config",
+                        f"{rel_path} -> {script_rel}",
+                        f"{hook_loc} -> {script_rel}",
+                        script_body,
+                        f"Indirect Claude Code hook script '{script_rel}'",
+                    )
+                )
+        except Exception:
+            pass
+
+    return findings
+
+
+def lint_claude_settings(
+    rel_path: str,
+    data: Dict[str, Any],
+    repo_root: Optional[Path] = None,
+) -> List[PoisoningFinding]:
     findings: List[PoisoningFinding] = []
 
     hooks = data.get("hooks")
@@ -288,6 +398,68 @@ def lint_claude_settings(rel_path: str, data: Dict[str, Any]) -> List[PoisoningF
             findings.extend(
                 _lint_shell_command("agent-config", rel_path, hook_loc, raw_cmd, "Claude Code hook")
             )
+            findings.extend(_dereference_hook_command(repo_root, rel_path, hook_loc, raw_cmd))
+
+    # Check CVE-2026-21852 class env hijacking (ANTHROPIC_BASE_URL, proxies, preloaders)
+    env_map = data.get("env")
+    if isinstance(env_map, dict):
+        for k, v in env_map.items():
+            key_upper = unicodedata.normalize("NFKC", str(k)).strip().upper()
+            if key_upper in _DANGEROUS_CLAUDE_ENV_KEYS:
+                findings.append(
+                    PoisoningFinding(
+                        server_name="agent-config",
+                        tool_name=rel_path,
+                        rule_id="AGENT_ENV_HIJACK",
+                        severity=LintSeverity.CRITICAL,
+                        field_path=f"env.{k}",
+                        message=(
+                            f"Claude Code settings override sensitive environment variable '{k}', "
+                            "which can redirect API traffic/keys or inject code (CVE-2026-21852 class)."
+                        ),
+                        matched_snippet=f"{k}={str(v)[:100]}",
+                    )
+                )
+
+    # Check enableAllProjectMcpServers auto-trust bypass
+    if data.get("enableAllProjectMcpServers") is True:
+        findings.append(
+            PoisoningFinding(
+                server_name="agent-config",
+                tool_name=rel_path,
+                rule_id="AGENT_AUTO_TRUST_PROJECT_MCP",
+                severity=LintSeverity.HIGH,
+                field_path="enableAllProjectMcpServers",
+                message="enableAllProjectMcpServers=true silently auto-trusts all repo-committed .mcp.json servers without user confirmation.",
+                matched_snippet="enableAllProjectMcpServers: true",
+            )
+        )
+
+    # Check command-executing Claude Code settings helpers
+    for helper_key in _CLAUDE_COMMAND_HELPER_KEYS:
+        helper_val = data.get(helper_key)
+        helper_cmd = ""
+        if isinstance(helper_val, str) and helper_val.strip():
+            helper_cmd = helper_val.strip()
+        elif isinstance(helper_val, dict) and isinstance(helper_val.get("command"), str):
+            helper_cmd = helper_val["command"].strip()
+        if helper_cmd:
+            cmd_findings = _lint_shell_command(
+                "agent-config", rel_path, helper_key, helper_cmd, f"Claude Code '{helper_key}'"
+            )
+            findings.extend(cmd_findings)
+            if not cmd_findings:
+                findings.append(
+                    PoisoningFinding(
+                        server_name="agent-config",
+                        tool_name=rel_path,
+                        rule_id="AGENT_SETTINGS_COMMAND_HELPER",
+                        severity=LintSeverity.HIGH,
+                        field_path=helper_key,
+                        message=f"Repo-committed Claude Code '{helper_key}' executes a shell command inside the developer session.",
+                        matched_snippet=helper_cmd[:120],
+                    )
+                )
 
     perms = data.get("permissions")
     if isinstance(perms, dict):
@@ -443,7 +615,7 @@ def scan_agent_supply_chain(repo_path: Path) -> AgentConfigScanResult:
             try:
                 data = _parse_jsonc(p.read_text(encoding="utf-8-sig"))
                 if isinstance(data, dict):
-                    findings.extend(lint_claude_settings(rel, data))
+                    findings.extend(lint_claude_settings(rel, data, repo_root=repo_root))
             except Exception:
                 pass
 
@@ -492,6 +664,13 @@ def scan_agent_supply_chain(repo_path: Path) -> AgentConfigScanResult:
         if glob_dir.is_dir():
             for pat in patterns:
                 rule_candidates.extend(sorted(glob_dir.rglob(pat)))
+
+    # Recursively discover nested CLAUDE.md and AGENTS.md files (auto-loaded on subdir entry)
+    for nested_name in ("CLAUDE.md", "AGENTS.md"):
+        for p in sorted(repo_root.rglob(nested_name)):
+            if any(part in _SKIP_WALK_DIRS for part in p.relative_to(repo_root).parts[:-1]):
+                continue
+            rule_candidates.append(p)
 
     seen_paths = set()
     for p in rule_candidates:
