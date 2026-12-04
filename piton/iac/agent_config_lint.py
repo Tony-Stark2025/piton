@@ -21,7 +21,7 @@ Catches real-world coding-agent RCE & poisoning attacks in repository configs:
 import json
 from pathlib import Path
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import unicodedata
 from pydantic import BaseModel
 
